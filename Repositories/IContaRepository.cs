@@ -11,6 +11,7 @@ public interface IContaRepository
     Task<bool> NumeroContaExisteAsync(string numeroConta);
     Task<TipoConta?> ObterTipoContaPorIdAsync(ushort tipoContaId);
     Task<Cliente?> ObterClientePorIdAsync(ulong clienteId);
+    Task<Cliente?> ObterClientePorEmailECpfAsync(string email, string cpf);
     Task<List<Cliente>> ObterTodosClientesAsync();
     Task<List<TipoConta>> ObterTodosTiposContaAsync();
     Task<List<Movimentacao>> ObterMovimentacoesPorContaAsync(ulong contaId);

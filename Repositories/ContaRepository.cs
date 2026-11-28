@@ -13,6 +13,12 @@ public class ContaRepository : IContaRepository
         _context = context;
     }
 
+    public async Task<Cliente?> ObterClientePorEmailECpfAsync(string email, string cpf)
+    {
+        return await _context.Clientes
+            .FirstOrDefaultAsync(c => c.Email == email && c.Cpf == cpf && c.Ativo);
+    }
+
     public async Task<List<ContaBancaria>> ObterTodasAsync()
     {
         // Include carrega os dados relacionados (JOIN automático no MySQL)

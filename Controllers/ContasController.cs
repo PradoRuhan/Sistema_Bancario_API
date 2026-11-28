@@ -1,13 +1,16 @@
+using System.Security.Claims;
 using DesafioBanco.DTOs;
 using DesafioBanco.Exceptions;
 using DesafioBanco.Repositories;
 using DesafioBanco.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace DesafioBanco.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
+[Authorize] // Exige Token JWT válido em todos os endpoints deste controller
 public class ContasController : ControllerBase
 {
     private readonly IBancoService _bancoService;
@@ -19,12 +22,28 @@ public class ContasController : ControllerBase
         _repository = repository;
     }
 
+    // Métodos auxiliares para ler quem está logado a partir do Token JWT
+    private ulong ObterClienteIdLogado()
+    {
+        var claim = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        return ulong.TryParse(claim, out var id) ? id : 0;
+    }
+
+    private bool EhGerente() => User.IsInRole("Gerente");
+
     // GET: api/contas
     [HttpGet]
     public async Task<IActionResult> ListarTodas()
     {
-        var contas = await _bancoService.ListarContasAsync();
-        return Ok(contas); // 200 OK
+        // Gerente vê todas as contas; Cliente vê apenas as suas próprias contas
+        if (EhGerente())
+        {
+            var todas = await _bancoService.ListarContasAsync();
+            return Ok(todas);
+        }
+
+        var minhasContas = await _bancoService.ListarContasDoClienteAsync(ObterClienteIdLogado());
+        return Ok(minhasContas);
     }
 
     // GET: api/contas/1
@@ -34,11 +53,15 @@ public class ContasController : ControllerBase
         try
         {
             var conta = await _bancoService.BuscarContaPorIdAsync(id);
+
+            if (!EhGerente() && conta.ClienteId != ObterClienteIdLogado())
+                return StatusCode(403, new { erro = "Acesso negado: você só pode consultar sua própria conta." });
+
             return Ok(conta);
         }
         catch (ContaNaoEncontradaException ex)
         {
-            return NotFound(new { erro = ex.Message }); // 404 Not Found
+            return NotFound(new { erro = ex.Message });
         }
     }
 
@@ -64,6 +87,10 @@ public class ContasController : ControllerBase
     {
         try
         {
+            var conta = await _bancoService.BuscarContaPorIdAsync(id);
+            if (!EhGerente() && conta.ClienteId != ObterClienteIdLogado())
+                return StatusCode(403, new { erro = "Acesso negado: extrato disponível apenas para o titular." });
+
             var extrato = await _bancoService.ObterExtratoAsync(id);
             return Ok(extrato);
         }
@@ -73,23 +100,25 @@ public class ContasController : ControllerBase
         }
     }
 
-    // POST: api/contas
+    // POST: api/contas (Apenas Gerente pode abrir novas contas)
     [HttpPost]
+    [Authorize(Roles = "Gerente")]
     public async Task<IActionResult> CriarConta([FromBody] CriarContaDTO dto)
     {
         try
         {
             var contaCriada = await _bancoService.CriarContaAsync(dto);
-            return CreatedAtAction(nameof(BuscarPorId), new { id = contaCriada.ContaId }, contaCriada); // 201 Created
+            return CreatedAtAction(nameof(BuscarPorId), new { id = contaCriada.ContaId }, contaCriada);
         }
         catch (InvalidOperationException ex)
         {
-            return BadRequest(new { erro = ex.Message }); // 400 Bad Request
+            return BadRequest(new { erro = ex.Message });
         }
     }
 
-    // PUT: api/contas/1
+    // PUT: api/contas/1 (Apenas Gerente altera status ou limite especial)
     [HttpPut("{id:long}")]
+    [Authorize(Roles = "Gerente")]
     public async Task<IActionResult> AtualizarConta(ulong id, [FromBody] AtualizarContaDTO dto)
     {
         try
@@ -107,14 +136,15 @@ public class ContasController : ControllerBase
         }
     }
 
-    // DELETE: api/contas/1
+    // DELETE: api/contas/1 (Apenas Gerente exclui contas sem histórico)
     [HttpDelete("{id:long}")]
+    [Authorize(Roles = "Gerente")]
     public async Task<IActionResult> ExcluirConta(ulong id)
     {
         try
         {
             await _bancoService.ExcluirContaAsync(id);
-            return NoContent(); // 204 No Content
+            return NoContent();
         }
         catch (ContaNaoEncontradaException ex)
         {
@@ -132,6 +162,10 @@ public class ContasController : ControllerBase
     {
         try
         {
+            var contaAlvo = await _bancoService.BuscarContaPorIdAsync(id);
+            if (!EhGerente() && contaAlvo.ClienteId != ObterClienteIdLogado())
+                return StatusCode(403, new { erro = "Acesso negado: você só pode depositar na sua própria conta." });
+
             var conta = await _bancoService.DepositarAsync(id, dto);
             return Ok(new { mensagem = "Depósito realizado com sucesso!", conta });
         }
@@ -151,6 +185,10 @@ public class ContasController : ControllerBase
     {
         try
         {
+            var contaAlvo = await _bancoService.BuscarContaPorIdAsync(id);
+            if (!EhGerente() && contaAlvo.ClienteId != ObterClienteIdLogado())
+                return StatusCode(403, new { erro = "Acesso negado: você só pode sacar da sua própria conta." });
+
             var conta = await _bancoService.SacarAsync(id, dto);
             return Ok(new { mensagem = "Saque realizado com sucesso!", conta });
         }
@@ -170,6 +208,10 @@ public class ContasController : ControllerBase
     {
         try
         {
+            var contaOrigem = await _bancoService.BuscarContaPorIdAsync(dto.ContaOrigemId);
+            if (!EhGerente() && contaOrigem.ClienteId != ObterClienteIdLogado())
+                return StatusCode(403, new { erro = "Acesso negado: você só pode transferir a partir da sua própria conta." });
+
             await _bancoService.TransferirAsync(dto);
             return Ok(new { mensagem = "Transferência realizada com sucesso!" });
         }
@@ -189,6 +231,10 @@ public class ContasController : ControllerBase
     {
         try
         {
+            var contaAlvo = await _bancoService.BuscarContaPorIdAsync(id);
+            if (!EhGerente() && contaAlvo.ClienteId != ObterClienteIdLogado())
+                return StatusCode(403, new { erro = "Acesso negado: operação permitida apenas para o titular." });
+
             var conta = await _bancoService.AplicarRendimentoAsync(id);
             return Ok(new { mensagem = "Rendimento aplicado com sucesso!", conta });
         }
