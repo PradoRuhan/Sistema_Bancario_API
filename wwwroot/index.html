@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema Bancário - Sprint 3</title>
+    <!-- Bootstrap 5 CSS e Ícones via CDN -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <!-- Barra Superior -->
+    <nav class="navbar navbar-dark bg-primary shadow-sm mb-4">
+        <div class="container">
+            <span class="navbar-brand">
+                <i class="bi bi-bank2 me-2"></i>Sistema Bancário API
+            </span>
+            <div class="d-flex align-items-center gap-3">
+                <a href="/swagger" target="_blank" class="btn btn-outline-light btn-sm">
+                    <i class="bi bi-file-code me-1"></i>Abrir Swagger
+                </a>
+                <div id="infoUsuarioLogado" class="text-white small d-none">
+                    <span id="nomeUsuarioBadge" class="fw-semibold"></span>
+                    <span id="perfilUsuarioBadge" class="badge bg-warning text-dark ms-1"></span>
+                    <button class="btn btn-sm btn-light ms-2" onclick="logout()">Sair</button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container pb-5">
+        <!-- Área de Alertas Dinâmicos -->
+        <div id="areaAlertas"></div>
+
+        <!-- SEÇÃO 1: AUTENTICAÇÃO JWT -->
+        <div id="secaoLogin" class="row justify-content-center">
+            <div class="col-md-6 col-lg-5">
+                <div class="card">
+                    <div class="card-header bg-dark text-white">
+                        <i class="bi bi-shield-lock me-2"></i>Acesso Seguro (Autenticação JWT)
+                    </div>
+                    <div class="card-body p-4">
+                        <form id="formLogin">
+                            <div class="mb-3">
+                                <label for="loginEmail" class="form-label">E-mail</label>
+                                <input type="email" id="loginEmail" class="form-control" placeholder="ex: ana.souza@example.com" required>
+                            </div>
+                            <div class="mb-3">
+                                <label for="loginCpf" class="form-label">CPF (apenas 11 números)</label>
+                                <input type="text" id="loginCpf" class="form-control" maxlength="11" placeholder="ex: 12345678901" required>
+                            </div>
+                            <button type="submit" class="btn btn-primary w-100">
+                                <i class="bi bi-box-arrow-in-right me-1"></i>Entrar e Gerar Token JWT
+                            </button>
+                        </form>
+
+                        <hr>
+                        <p class="text-muted small mb-2">Preenchimento rápido para testes:</p>
+                        <div class="d-grid gap-2">
+                            <button type="button" class="btn btn-outline-secondary btn-sm"
+                                    onclick="preencherLogin('ana.souza@example.com', '12345678901')">
+                                Cliente: Ana Souza (acessa apenas sua conta)
+                            </button>
+                            <button type="button" class="btn btn-outline-dark btn-sm"
+                                    onclick="preencherLogin('gerente@banco.com', '00000000000')">
+                                Perfil Gerente (CRUD completo de todas as contas)
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- SEÇÃO 2: PAINEL PRINCIPAL (Exibido após login) -->
+        <div id="secaoSistema" class="d-none">
+
+            <!-- Tabela Dinâmica de Contas (GET) -->
+            <div class="card mb-4">
+                <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                    <span><i class="bi bi-wallet2 me-2 text-primary"></i>Contas Bancárias</span>
+                    <button class="btn btn-sm btn-outline-primary" onclick="carregarContas()">
+                        <i class="bi bi-arrow-clockwise me-1"></i>Atualizar Lista
+                    </button>
+                </div>
+                <div class="card-body table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>ID</th>
+                                <th>Nº Conta</th>
+                                <th>Titular</th>
+                                <th>Tipo (Tarifa Saque)</th>
+                                <th>Saldo Atual</th>
+                                <th>Limite Especial</th>
+                                <th>Disponível Total</th>
+                                <th>Status</th>
+                                <th class="text-end">Ações</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tabelaContasBody">
+                            <!-- Preenchido via JavaScript (Fetch API) -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="row g-4">
+                <!-- Operações Financeiras: Depositar, Sacar e Rendimento -->
+                <div class="col-lg-6">
+                    <div class="card h-100">
+                        <div class="card-header bg-success text-white">
+                            <i class="bi bi-cash-coin me-2"></i>Caixa Rápido (Depósito, Saque e Rendimento)
+                        </div>
+                        <div class="card-body">
+                            <div class="mb-3">
+                                <label for="selectContaOperacao" class="form-label">Selecione a Conta</label>
+                                <select id="selectContaOperacao" class="form-select"></select>
+                            </div>
+                            <div class="mb-3">
+                                <label for="valorOperacao" class="form-label">Valor (R$)</label>
+                                <input type="number" id="valorOperacao" class="form-control" step="0.01" min="0.01" placeholder="0,00">
+                            </div>
+                            <div class="mb-3">
+                                <label for="descOperacao" class="form-label">Descrição (opcional)</label>
+                                <input type="text" id="descOperacao" class="form-control" placeholder="Ex: Pagamento, Depósito em dinheiro...">
+                            </div>
+                            <div class="d-flex flex-wrap gap-2">
+                                <button type="button" class="btn btn-success flex-fill" onclick="realizarOperacao('depositar')">
+                                    <i class="bi bi-plus-circle me-1"></i>Depositar
+                                </button>
+                                <button type="button" class="btn btn-danger flex-fill" onclick="realizarOperacao('sacar')">
+                                    <i class="bi bi-dash-circle me-1"></i>Sacar
+                                </button>
+                                <button type="button" class="btn btn-outline-primary flex-fill" onclick="aplicarRendimento()">
+                                    <i class="bi bi-graph-up-arrow me-1"></i>Aplicar Rendimento
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Transferência entre Contas -->
+                <div class="col-lg-6">
+                    <div class="card h-100">
+                        <div class="card-header bg-primary text-white">
+                            <i class="bi bi-arrow-left-right me-2"></i>Transferência Entre Contas
+                        </div>
+                        <div class="card-body">
+                            <form id="formTransferencia">
+                                <div class="mb-3">
+                                    <label for="selectContaOrigem" class="form-label">Conta de Origem</label>
+                                    <select id="selectContaOrigem" class="form-select" required></select>
+                                </div>
+                                <div class="mb-3">
+                                    <label for="contaDestinoId" class="form-label">ID da Conta de Destino (ex: 1, 2 ou 3)</label>
+                                    <input type="number" id="contaDestinoId" class="form-control" min="1" placeholder="Digite o ID da conta destino" required>
+                                </div>
+                                <div class="row g-2 mb-3">
+                                    <div class="col-md-5">
+                                        <label for="valorTransferencia" class="form-label">Valor (R$)</label>
+                                        <input type="number" id="valorTransferencia" class="form-control" step="0.01" min="0.01" required>
+                                    </div>
+                                    <div class="col-md-7">
+                                        <label for="descTransferencia" class="form-label">Descrição</label>
+                                        <input type="text" id="descTransferencia" class="form-control" placeholder="Motivo da transferência">
+                                    </div>
+                                </div>
+                                <button type="submit" class="btn btn-primary w-100">
+                                    <i class="bi bi-send me-1"></i>Confirmar Transferência
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Formulário de Cadastro de Nova Conta (POST - Exclusivo Gerente) -->
+            <div id="secaoCadastroGerente" class="card mt-4 d-none">
+                <div class="card-header bg-dark text-white">
+                    <i class="bi bi-plus-square me-2"></i>Abrir Nova Conta Bancária (Área do Gerente)
+                </div>
+                <div class="card-body">
+                    <form id="formNovaConta" class="row g-3">
+                        <div class="col-md-3">
+                            <label for="novoNumeroConta" class="form-label">Número da Conta</label>
+                            <input type="text" id="novoNumeroConta" class="form-control" placeholder="Ex: 4001-0" required>
+                        </div>
+                        <div class="col-md-3">
+                            <label for="novoClienteId" class="form-label">Cliente Titular</label>
+                            <select id="novoClienteId" class="form-select" required></select>
+                        </div>
+                        <div class="col-md-3">
+                            <label for="novoTipoContaId" class="form-label">Tipo de Conta</label>
+                            <select id="novoTipoContaId" class="form-select" required></select>
+                        </div>
+                        <div class="col-md-3">
+                            <label for="novoDepositoInicial" class="form-label">Depósito Inicial (R$)</label>
+                            <input type="number" id="novoDepositoInicial" class="form-control" step="0.01" min="0" value="0.00">
+                        </div>
+                        <div class="col-12 text-end">
+                            <button type="submit" class="btn btn-dark">
+                                <i class="bi bi-check2-circle me-1"></i>Cadastrar Conta
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- MODAL 1: EDITAR CONTA (PUT - Gerente) -->
+    <div class="modal fade" id="modalEditarConta" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Editar Conta #<span id="editContaNumero"></span></h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <form id="formEditarConta">
+                    <div class="modal-body">
+                        <input type="hidden" id="editContaId">
+                        <div class="mb-3">
+                            <label for="editStatus" class="form-label">Status da Conta</label>
+                            <select id="editStatus" class="form-select" required>
+                                <option value="ATIVA">ATIVA</option>
+                                <option value="BLOQUEADA">BLOQUEADA</option>
+                                <option value="ENCERRADA">ENCERRADA</option>
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label for="editLimiteEspecial" class="form-label">Limite Especial (R$)</label>
+                            <input type="number" id="editLimiteEspecial" class="form-control" step="0.01" min="0" required>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+                        <button type="submit" class="btn btn-primary">Salvar Alterações</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 2: EXTRATO DA CONTA (GET) -->
+    <div class="modal fade" id="modalExtrato" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Extrato de Movimentações - Conta <span id="extratoContaNumero"></span></h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body table-responsive">
+                    <table class="table table-sm table-striped">
+                        <thead>
+                            <tr>
+                                <th>Data/Hora</th>
+                                <th>Tipo</th>
+                                <th>Valor</th>
+                                <th>Saldo Após</th>
+                                <th>Descrição</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tabelaExtratoBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bootstrap 5 JS Bundle e Script da Aplicação -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>

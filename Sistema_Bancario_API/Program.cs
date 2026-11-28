@@ -85,7 +85,8 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
-app.UseStaticFiles();
+app.UseDefaultFiles(); // Faz o servidor procurar index.html automaticamente na pasta wwwroot
+app.UseStaticFiles();  // Libera o acesso aos arquivos HTML, CSS e JS da pasta wwwrootapp.UseStaticFiles();
 
 // ATENÇÃO: UseAuthentication deve vir SEMPRE antes de UseAuthorization
 app.UseAuthentication();
