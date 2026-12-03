@@ -51,10 +51,10 @@ public class BancoService : IBancoService
         var novaConta = new ContaBancaria
         {
             NumeroConta = dto.NumeroConta,
-            ClienteId = dto.ClienteId,
-            TipoContaId = dto.TipoContaId,
+            ClienteId = cliente.ClienteId,
+            TipoContaId = tipoConta.TipoContaId,
             Saldo = dto.DepositoInicial,
-            LimiteEspecial = tipoConta.LimiteEspecialPadrao, // Herda limite padrão do tipo (ex: 5000 na Empresarial)
+            LimiteEspecial = tipoConta.LimiteEspecialPadrao,
             Status = "ATIVA",
             DataAbertura = DateTime.Now
         };
@@ -146,9 +146,175 @@ public class BancoService : IBancoService
                 $"Saldo insuficiente. Disponível: R$ {saldoDisponivel:F2}. Necessário (saque + tarifa de R$ {tarifa:F2}): R$ {totalDebito:F2}.");
         }
 
-        // 1. Debita o valor do saque e registra a movimentação
         conta.Saldo -= dto.Valor;
         await _repository.AdicionarMovimentacaoAsync(new Movimentacao
         {
             ContaId = conta.ContaId,
-            Tipo =
+            Tipo = "SAQUE",
+            Valor = dto.Valor,
+            SaldoApos = conta.Saldo,
+            Descricao = string.IsNullOrWhiteSpace(dto.Descricao) ? "Saque via API" : dto.Descricao
+        });
+
+        if (tarifa > 0)
+        {
+            conta.Saldo -= tarifa;
+            await _repository.AdicionarMovimentacaoAsync(new Movimentacao
+            {
+                ContaId = conta.ContaId,
+                Tipo = "TARIFA",
+                Valor = tarifa,
+                SaldoApos = conta.Saldo,
+                Descricao = $"Tarifa de saque ({conta.TipoConta?.Nome})"
+            });
+        }
+
+        await _repository.SalvarAlteracoesAsync();
+        return MapearParaResponse(conta);
+    }
+
+    public async Task TransferirAsync(TransferenciaDTO dto)
+    {
+        if (dto.ContaOrigemId == dto.ContaDestinoId)
+            throw new InvalidOperationException("A conta de origem e a conta de destino não podem ser iguais.");
+
+        var contaOrigem = await _repository.ObterPorIdAsync(dto.ContaOrigemId)
+            ?? throw new ContaNaoEncontradaException($"Conta de origem ID {dto.ContaOrigemId} não encontrada.");
+
+        var contaDestino = await _repository.ObterPorIdAsync(dto.ContaDestinoId)
+            ?? throw new ContaNaoEncontradaException($"Conta de destino ID {dto.ContaDestinoId} não encontrada.");
+
+        ValidarContaAtiva(contaOrigem);
+        ValidarContaAtiva(contaDestino);
+
+        decimal saldoDisponivel = contaOrigem.Saldo + contaOrigem.LimiteEspecial;
+        if (saldoDisponivel < dto.Valor)
+        {
+            throw new SaldoInsuficienteException(
+                $"Saldo insuficiente para transferência. Disponível: R$ {saldoDisponivel:F2}.");
+        }
+
+        await using var transaction = await _context.Database.BeginTransactionAsync();
+        try
+        {
+            contaOrigem.Saldo -= dto.Valor;
+            contaDestino.Saldo += dto.Valor;
+
+            string descricao = string.IsNullOrWhiteSpace(dto.Descricao)
+                ? $"Transferência de {contaOrigem.NumeroConta} para {contaDestino.NumeroConta}"
+                : dto.Descricao;
+
+            await _repository.AdicionarTransferenciaAsync(new Transferencia
+            {
+                ContaOrigemId = contaOrigem.ContaId,
+                ContaDestinoId = contaDestino.ContaId,
+                Valor = dto.Valor,
+                Status = "CONCLUIDA",
+                Descricao = descricao,
+                DataTransferencia = DateTime.Now
+            });
+
+            await _repository.AdicionarMovimentacaoAsync(new Movimentacao
+            {
+                ContaId = contaOrigem.ContaId,
+                Tipo = "TRANSFERENCIA_SAIDA",
+                Valor = dto.Valor,
+                SaldoApos = contaOrigem.Saldo,
+                Descricao = descricao
+            });
+
+            await _repository.AdicionarMovimentacaoAsync(new Movimentacao
+            {
+                ContaId = contaDestino.ContaId,
+                Tipo = "TRANSFERENCIA_ENTRADA",
+                Valor = dto.Valor,
+                SaldoApos = contaDestino.Saldo,
+                Descricao = descricao
+            });
+
+            await _repository.SalvarAlteracoesAsync();
+            await transaction.CommitAsync();
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            throw;
+        }
+    }
+
+    public async Task<ContaResponseDTO> AplicarRendimentoAsync(ulong contaId)
+    {
+        var conta = await _repository.ObterPorIdAsync(contaId)
+            ?? throw new ContaNaoEncontradaException($"Conta com ID {contaId} não encontrada.");
+
+        ValidarContaAtiva(conta);
+
+        decimal taxa = conta.TipoConta?.TaxaRendimentoMensal ?? 0.00m;
+        if (taxa <= 0)
+            throw new InvalidOperationException($"Contas do tipo {conta.TipoConta?.Nome ?? "informado"} não possuem rendimento mensal.");
+
+        if (conta.Saldo <= 0)
+            throw new InvalidOperationException("Não é possível aplicar rendimento sobre saldo zerado ou negativo.");
+
+        decimal rendimento = Math.Round(conta.Saldo * (taxa / 100m), 2, MidpointRounding.AwayFromZero);
+        if (rendimento <= 0)
+            throw new InvalidOperationException("O rendimento calculado é inferior a R$ 0,01.");
+
+        conta.Saldo += rendimento;
+
+        await _repository.AdicionarMovimentacaoAsync(new Movimentacao
+        {
+            ContaId = conta.ContaId,
+            Tipo = "RENDIMENTO",
+            Valor = rendimento,
+            SaldoApos = conta.Saldo,
+            Descricao = $"Rendimento mensal ({taxa:F2}%)"
+        });
+
+        await _repository.SalvarAlteracoesAsync();
+        return MapearParaResponse(conta);
+    }
+
+    public async Task<List<MovimentacaoResponseDTO>> ObterExtratoAsync(ulong contaId)
+    {
+        _ = await _repository.ObterPorIdAsync(contaId)
+            ?? throw new ContaNaoEncontradaException($"Conta com ID {contaId} não encontrada.");
+
+        var movimentacoes = await _repository.ObterMovimentacoesPorContaAsync(contaId);
+
+        return movimentacoes.Select(m => new MovimentacaoResponseDTO
+        {
+            MovimentacaoId = m.MovimentacaoId,
+            ContaId = m.ContaId,
+            Tipo = m.Tipo,
+            Valor = m.Valor,
+            SaldoApos = m.SaldoApos,
+            Descricao = m.Descricao,
+            DataMovimentacao = m.DataMovimentacao
+        }).ToList();
+    }
+
+    private static void ValidarContaAtiva(ContaBancaria conta)
+    {
+        if (conta.Status != "ATIVA")
+            throw new InvalidOperationException($"Operação não permitida: a conta {conta.NumeroConta} está com status {conta.Status}.");
+    }
+
+    private static ContaResponseDTO MapearParaResponse(ContaBancaria conta)
+    {
+        return new ContaResponseDTO
+        {
+            ContaId = conta.ContaId,
+            NumeroConta = conta.NumeroConta,
+            ClienteId = conta.ClienteId,
+            NomeTitular = conta.Cliente?.Nome ?? string.Empty,
+            TipoContaId = conta.TipoContaId,
+            TipoConta = conta.TipoConta?.Nome ?? string.Empty,
+            TarifaSaque = conta.TipoConta?.TarifaSaque ?? 0.00m,
+            Saldo = conta.Saldo,
+            LimiteEspecial = conta.LimiteEspecial,
+            Status = conta.Status,
+            DataAbertura = conta.DataAbertura
+        };
+    }
+}

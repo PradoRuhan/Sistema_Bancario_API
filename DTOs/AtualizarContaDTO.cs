@@ -9,6 +9,6 @@ public class AtualizarContaDTO
         ErrorMessage = "Status inválido. Use: ATIVA, BLOQUEADA ou ENCERRADA.")]
     public string Status { get; set; } = "ATIVA";
 
-    [Range(0, double.MaxValue, ErrorMessage = "O limite especial não pode ser negativo.")]
+    [Range(typeof(decimal), "0", "1000000000", ErrorMessage = "O limite especial não pode ser negativo.")]
     public decimal LimiteEspecial { get; set; }
 }

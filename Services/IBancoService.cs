@@ -1,5 +1,4 @@
 using DesafioBanco.DTOs;
-using DesafioBanco.Models;
 
 namespace DesafioBanco.Services;
 
@@ -16,5 +15,5 @@ public interface IBancoService
     Task<ContaResponseDTO> SacarAsync(ulong contaId, OperacaoValorDTO dto);
     Task TransferirAsync(TransferenciaDTO dto);
     Task<ContaResponseDTO> AplicarRendimentoAsync(ulong contaId);
-    Task<List<Movimentacao>> ObterExtratoAsync(ulong contaId);
+    Task<List<MovimentacaoResponseDTO>> ObterExtratoAsync(ulong contaId);
 }

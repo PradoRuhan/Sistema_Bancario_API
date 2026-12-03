@@ -9,13 +9,13 @@ public class CriarContaDTO
     public string NumeroConta { get; set; } = string.Empty;
 
     [Required(ErrorMessage = "O ID do cliente é obrigatório.")]
-    [Range(1, ulong.MaxValue, ErrorMessage = "ClienteId inválido.")]
+    [Range(typeof(ulong), "1", "18446744073709551615", ErrorMessage = "ClienteId inválido.")]
     public ulong ClienteId { get; set; }
 
     [Required(ErrorMessage = "O tipo de conta é obrigatório (1=Corrente, 2=Poupança, 3=Empresarial).")]
     [Range(1, 3, ErrorMessage = "TipoContaId deve ser 1, 2 ou 3.")]
     public ushort TipoContaId { get; set; }
 
-    [Range(0, double.MaxValue, ErrorMessage = "O depósito inicial não pode ser negativo.")]
+    [Range(typeof(decimal), "0", "1000000000", ErrorMessage = "O depósito inicial não pode ser negativo.")]
     public decimal DepositoInicial { get; set; } = 0.00m;
 }

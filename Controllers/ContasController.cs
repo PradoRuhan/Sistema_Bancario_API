@@ -67,10 +67,37 @@ public class ContasController : ControllerBase
 
     // GET: api/contas/clientes
     [HttpGet("clientes")]
+    [Authorize(Roles = "Gerente")]
     public async Task<IActionResult> ListarClientes()
     {
         var clientes = await _repository.ObterTodosClientesAsync();
-        return Ok(clientes);
+        var resultado = clientes.Select(c => new
+        {
+            c.ClienteId,
+            c.Nome,
+            c.Cpf,
+            c.Email,
+            c.Ativo
+        });
+        return Ok(resultado);
+    }
+
+    // GET: api/contas/tipos
+    [HttpGet("tipos")]
+    public async Task<IActionResult> ListarTiposConta()
+    {
+        var tipos = await _repository.ObterTodosTiposContaAsync();
+        var resultado = tipos.Select(t => new
+        {
+            t.TipoContaId,
+            t.Codigo,
+            t.Nome,
+            t.Descricao,
+            t.TarifaSaque,
+            t.TaxaRendimentoMensal,
+            t.LimiteEspecialPadrao
+        });
+        return Ok(resultado);
     }
 
     // GET: api/contas/tipos
