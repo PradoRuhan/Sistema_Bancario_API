@@ -3,6 +3,7 @@ using Sistema_Bancario_API.DTOs;
 using Sistema_Bancario_API.Exceptions;
 using Sistema_Bancario_API.Models;
 using Sistema_Bancario_API.Repositories;
+using Microsoft.EntityFrameworkCore;
 
 namespace Sistema_Bancario_API.Services;
 
@@ -37,16 +38,23 @@ public class BancoService : IBancoService
         return contas.Select(MapearParaResponse).ToList();
     }
 
+
     public async Task<ContaResponseDTO> CriarContaAsync(CriarContaDTO dto)
     {
         if (await _repository.NumeroContaExisteAsync(dto.NumeroConta))
-            throw new InvalidOperationException($"Já existe uma conta cadastrada com o número {dto.NumeroConta}.");
+            throw new InvalidOperationException(
+                $"Já existe uma conta cadastrada com o número {dto.NumeroConta}.");
 
         var cliente = await _repository.ObterClientePorIdAsync(dto.ClienteId)
-            ?? throw new InvalidOperationException($"Cliente ID {dto.ClienteId} não encontrado.");
+            ?? throw new InvalidOperationException(
+                $"Cliente ID {dto.ClienteId} não encontrado.");
+
+        if (!cliente.Ativo)
+            throw new InvalidOperationException("O cliente está inativo.");
 
         var tipoConta = await _repository.ObterTipoContaPorIdAsync(dto.TipoContaId)
-            ?? throw new InvalidOperationException($"Tipo de conta ID {dto.TipoContaId} inválido.");
+            ?? throw new InvalidOperationException(
+                $"Tipo de conta ID {dto.TipoContaId} inválido.");
 
         var novaConta = new ContaBancaria
         {
@@ -59,50 +67,92 @@ public class BancoService : IBancoService
             DataAbertura = DateTime.Now
         };
 
-        await _repository.AdicionarContaAsync(novaConta);
-        await _repository.SalvarAlteracoesAsync();
+        await using var transaction =
+            await _context.Database.BeginTransactionAsync();
 
-        if (dto.DepositoInicial > 0)
+        try
         {
-            await _repository.AdicionarMovimentacaoAsync(new Movimentacao
-            {
-                ContaId = novaConta.ContaId,
-                Tipo = "DEPOSITO",
-                Valor = dto.DepositoInicial,
-                SaldoApos = novaConta.Saldo,
-                Descricao = "Depósito inicial na abertura da conta"
-            });
+            await _repository.AdicionarContaAsync(novaConta);
             await _repository.SalvarAlteracoesAsync();
+
+            if (dto.DepositoInicial > 0)
+            {
+                await _repository.AdicionarMovimentacaoAsync(new Movimentacao
+                {
+                    ContaId = novaConta.ContaId,
+                    Tipo = "DEPOSITO",
+                    Valor = dto.DepositoInicial,
+                    SaldoApos = novaConta.Saldo,
+                    Descricao = "Depósito inicial na abertura da conta"
+                });
+
+                await _repository.SalvarAlteracoesAsync();
+            }
+
+            await transaction.CommitAsync();
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            throw;
         }
 
-        var contaCriada = await _repository.ObterPorIdAsync(novaConta.ContaId);
+        var contaCriada =
+            await _repository.ObterPorIdAsync(novaConta.ContaId);
+
         return MapearParaResponse(contaCriada!);
     }
 
-    public async Task<ContaResponseDTO> AtualizarContaAsync(ulong id, AtualizarContaDTO dto)
+    public async Task<ContaResponseDTO> AtualizarContaAsync(
+        ulong id, AtualizarContaDTO dto)
     {
         var conta = await _repository.ObterPorIdAsync(id)
-            ?? throw new ContaNaoEncontradaException($"Conta com ID {id} não encontrada.");
+            ?? throw new ContaNaoEncontradaException(
+                $"Conta com ID {id} não encontrada.");
 
         if (dto.Status == "ENCERRADA" && conta.Saldo != 0)
-            throw new InvalidOperationException("Não é possível encerrar uma conta com saldo diferente de zero.");
+            throw new InvalidOperationException(
+                "Não é possível encerrar uma conta com saldo diferente de zero.");
+
+        if (conta.Saldo + dto.LimiteEspecial < 0)
+            throw new InvalidOperationException(
+                "O novo limite especial não pode ser inferior ao valor já utilizado.");
 
         conta.Status = dto.Status;
         conta.LimiteEspecial = dto.LimiteEspecial;
 
         await _repository.SalvarAlteracoesAsync();
+
         return MapearParaResponse(conta);
     }
 
     public async Task ExcluirContaAsync(ulong id)
     {
         var conta = await _repository.ObterPorIdAsync(id)
-            ?? throw new ContaNaoEncontradaException($"Conta com ID {id} não encontrada.");
+            ?? throw new ContaNaoEncontradaException(
+                $"Conta com ID {id} não encontrada.");
 
-        var movimentacoes = await _repository.ObterMovimentacoesPorContaAsync(id);
-        if (movimentacoes.Any())
+        if (conta.Saldo != 0)
             throw new InvalidOperationException(
-                "Não é possível excluir uma conta que já possui histórico de movimentações. Altere o status para ENCERRADA via PUT.");
+                "Não é possível excluir uma conta com saldo diferente de zero.");
+
+        bool possuiMovimentacoes =
+            await _context.Movimentacoes.AnyAsync(m => m.ContaId == id);
+
+        bool possuiTransferencias =
+            await _context.Transferencias.AnyAsync(t =>
+                t.ContaOrigemId == id || t.ContaDestinoId == id);
+
+        bool possuiEmprestimos =
+            await _context.Emprestimos.AnyAsync(e => e.ContaId == id);
+
+        if (possuiMovimentacoes ||
+            possuiTransferencias ||
+            possuiEmprestimos)
+        {
+            throw new InvalidOperationException(
+                "Não é possível excluir uma conta com histórico financeiro.");
+        }
 
         await _repository.RemoverContaAsync(conta);
     }
@@ -245,20 +295,43 @@ public class BancoService : IBancoService
     public async Task<ContaResponseDTO> AplicarRendimentoAsync(ulong contaId)
     {
         var conta = await _repository.ObterPorIdAsync(contaId)
-            ?? throw new ContaNaoEncontradaException($"Conta com ID {contaId} não encontrada.");
+            ?? throw new ContaNaoEncontradaException(
+                $"Conta com ID {contaId} não encontrada.");
 
         ValidarContaAtiva(conta);
 
         decimal taxa = conta.TipoConta?.TaxaRendimentoMensal ?? 0.00m;
+
         if (taxa <= 0)
-            throw new InvalidOperationException($"Contas do tipo {conta.TipoConta?.Nome ?? "informado"} não possuem rendimento mensal.");
+            throw new InvalidOperationException(
+                "Este tipo de conta não possui rendimento mensal.");
 
         if (conta.Saldo <= 0)
-            throw new InvalidOperationException("Não é possível aplicar rendimento sobre saldo zerado ou negativo.");
+            throw new InvalidOperationException(
+                "Não é possível aplicar rendimento sobre saldo zerado ou negativo.");
 
-        decimal rendimento = Math.Round(conta.Saldo * (taxa / 100m), 2, MidpointRounding.AwayFromZero);
+        var movimentacoes =
+            await _repository.ObterMovimentacoesPorContaAsync(contaId);
+
+        var agora = DateTime.Now;
+
+        bool rendimentoJaAplicado = movimentacoes.Any(m =>
+            m.Tipo == "RENDIMENTO" &&
+            m.DataMovimentacao.Month == agora.Month &&
+            m.DataMovimentacao.Year == agora.Year);
+
+        if (rendimentoJaAplicado)
+            throw new InvalidOperationException(
+                "O rendimento desta conta já foi aplicado neste mês.");
+
+        decimal rendimento = Math.Round(
+            conta.Saldo * (taxa / 100m),
+            2,
+            MidpointRounding.AwayFromZero);
+
         if (rendimento <= 0)
-            throw new InvalidOperationException("O rendimento calculado é inferior a R$ 0,01.");
+            throw new InvalidOperationException(
+                "O rendimento calculado é inferior a R$ 0,01.");
 
         conta.Saldo += rendimento;
 
@@ -268,10 +341,12 @@ public class BancoService : IBancoService
             Tipo = "RENDIMENTO",
             Valor = rendimento,
             SaldoApos = conta.Saldo,
-            Descricao = $"Rendimento mensal ({taxa:F2}%)"
+            Descricao = $"Rendimento mensal ({taxa:F2}%)",
+            DataMovimentacao = agora
         });
 
         await _repository.SalvarAlteracoesAsync();
+
         return MapearParaResponse(conta);
     }
 
