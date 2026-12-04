@@ -25,7 +25,13 @@ public class TokenService : ITokenService
         string perfil;
 
         // 1. Verifica se é o acesso administrativo de Gerente
-        if (dto.Email.Equals("gerente@banco.com", StringComparison.OrdinalIgnoreCase) && dto.Cpf == "00000000000")
+        var gerenteEmail = _configuration["Gerente:Email"];
+        var gerenteCpf = _configuration["Gerente:Cpf"];
+
+        if (!string.IsNullOrWhiteSpace(gerenteEmail)
+            && !string.IsNullOrWhiteSpace(gerenteCpf)
+            && dto.Email.Equals(gerenteEmail, StringComparison.OrdinalIgnoreCase)
+            && dto.Cpf == gerenteCpf)
         {
             clienteId = 0;
             nome = "Gerente do Banco";

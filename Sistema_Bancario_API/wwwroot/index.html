@@ -49,7 +49,7 @@
                             </div>
                             <div class="mb-3">
                                 <label for="loginCpf" class="form-label">CPF (apenas 11 números)</label>
-                                <input type="text" id="loginCpf" class="form-control" maxlength="11" placeholder="ex: 12345678901" required>
+                                <input type="password" id="loginCpf" class="form-control" inputmode="numeric" pattern="[0-9]{11}" maxlength="11" placeholder="Digite seu CPF" required>
                             </div>
                             <button type="submit" class="btn btn-primary w-100">
                                 <i class="bi bi-box-arrow-in-right me-1"></i>Entrar e Gerar Token JWT
@@ -64,7 +64,7 @@
                                 Cliente: Ana Souza (acessa apenas sua conta)
                             </button>
                             <button type="button" class="btn btn-outline-dark btn-sm"
-                                    onclick="preencherLogin('gerente@banco.com', '00000000000')">
+                                    onclick="preencherLogin('gerente@banco.com', '')">
                                 Perfil Gerente (CRUD completo de todas as contas)
                             </button>
                         </div>
@@ -269,6 +269,13 @@
             </div>
         </div>
     </div>
+
+	<footer class="text-center text-muted py-3 border-top">
+		<small>
+			Sistema Bancário | Sprint 3 - Desenvolvimento de APIs e Serviços Web
+			| Projeto acadêmico - Dados fictícios
+		</small>
+	</footer>
 
     <!-- Bootstrap 5 JS Bundle e Script da Aplicação -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
