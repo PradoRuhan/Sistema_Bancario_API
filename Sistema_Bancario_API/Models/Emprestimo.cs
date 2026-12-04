@@ -1,3 +1,4 @@
+
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
@@ -7,10 +8,11 @@ namespace Sistema_Bancario_API.Models;
 public class Emprestimo
 {
     [Key]
-    [Column("emprestimo_id")]
+    [Column("emprestimo_id", TypeName = "bigint unsigned")]
+    [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
     public ulong EmprestimoId { get; set; }
 
-    [Column("conta_id")]
+    [Column("conta_id", TypeName = "bigint unsigned")]
     public ulong ContaId { get; set; }
 
     [Column("valor_solicitado", TypeName = "decimal(15,2)")]
@@ -19,19 +21,20 @@ public class Emprestimo
     [Column("taxa_juros_mensal", TypeName = "decimal(5,2)")]
     public decimal TaxaJurosMensal { get; set; }
 
-    [Column("quantidade_parcelas")]
+    [Column("quantidade_parcelas", TypeName = "smallint unsigned")]
     public ushort QuantidadeParcelas { get; set; }
 
     [Required]
-    [Column("status")]
+    [Column("status", TypeName =
+        "enum('SOLICITADO','APROVADO','REPROVADO','QUITADO')")]
     public string Status { get; set; } = "SOLICITADO";
 
-    [Column("data_solicitacao")]
+    [Column("data_solicitacao", TypeName = "datetime")]
     public DateTime DataSolicitacao { get; set; } = DateTime.Now;
 
     [Column("data_aprovacao", TypeName = "date")]
     public DateTime? DataAprovacao { get; set; }
 
-    [ForeignKey("ContaId")]
+    [ForeignKey(nameof(ContaId))]
     public ContaBancaria? Conta { get; set; }
 }

@@ -28,8 +28,9 @@ public class ContaBancaria
     public decimal LimiteEspecial { get; set; }
 
     [Required]
-    [Column("status")]
-    public string Status { get; set; } = "ATIVA"; // ATIVA, BLOQUEADA ou ENCERRADA
+    [Column("status", TypeName =
+        "enum('ATIVA','BLOQUEADA','ENCERRADA')")]
+    public string Status { get; set; } = "ATIVA";
 
     [Column("data_abertura")]
     public DateTime DataAbertura { get; set; } = DateTime.Now;
