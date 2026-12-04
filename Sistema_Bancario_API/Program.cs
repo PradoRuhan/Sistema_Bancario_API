@@ -1,7 +1,7 @@
 using System.Text;
-using DesafioBanco.Data;
-using DesafioBanco.Repositories;
-using DesafioBanco.Services;
+using Sistema_Bancario_API.Data;
+using Sistema_Bancario_API.Repositories;
+using Sistema_Bancario_API.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -20,7 +20,14 @@ builder.Services.AddScoped<IBancoService, BancoService>();
 builder.Services.AddScoped<ITokenService, TokenService>();
 
 // 3. Configurar Autenticação JWT
-var jwtKey = builder.Configuration["Jwt:Key"]!;
+var jwtKey = builder.Configuration["Jwt:Key"];
+
+if (string.IsNullOrWhiteSpace(jwtKey))
+{
+    throw new InvalidOperationException(
+        "A chave secreta JWT não foi configurada."
+    );
+}
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
